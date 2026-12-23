@@ -310,11 +310,12 @@ function load(){
 }
 let D=load();
 const SB='https://zxpscpiycuenwfvrnlop.supabase.co',SBKEY='sb_publishable_JGedUB30MWy3gVtSrs5h-A_Er57rD7i';
+let LOGIN=ls.get('tt-login')||D.login||'';if(LOGIN)ls.set('tt-login',LOGIN);delete D.login;
 let CODE=ls.get('tt-code'),cloudReady=false,saveT=null,syncing=false,again=false;
 async function rpc(fn,body){const r=await fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SBKEY,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();return t?JSON.parse(t):null}
-function persist(){D.u=Date.now();ls.set('tt-data',D);if(CODE){clearTimeout(saveT);saveT=setTimeout(sync,1500)}}
+function persist(){if(locked())return;D.u=Date.now();ls.set('tt-data',D);if(CODE){clearTimeout(saveT);saveT=setTimeout(sync,1500)}}
 async function sync(){
-  if(!CODE)return;
+  if(locked())return;
   if(syncing){again=true;return}
   syncing=true;
   try{
@@ -322,7 +323,7 @@ async function sync(){
     const sig=()=>D.stars+'|'+D.hist.length+'|'+D.badges.length+'|'+D.owned.length+'|'+D.xp;
     const before=sig();
     if(c){D=merge(D,c)}
-    const sent=D.delta||0,copy=JSON.parse(JSON.stringify(D));copy.delta=0;delete copy.synced;delete copy.login;
+    const sent=D.delta||0,copy=JSON.parse(JSON.stringify(D));copy.delta=0;delete copy.synced;
     await rpc('tt_put',{p_code:CODE,p_data:copy});
     D.delta=(D.delta||0)-sent;D.synced=true;cloudReady=true;ls.set('tt-data',D);setSync('cloud');
     if(before!==sig()&&!R&&!$('cele').classList.contains('show'))refresh();
@@ -335,7 +336,7 @@ function merge(a,b){ /* a = this device, b = cloud */
   m.stars=a.synced?Math.max(0,(b.stars||0)+(a.delta||0)):Math.max(a.stars||0,b.stars||0);m.delta=a.delta||0;m.synced=a.synced;
   m.xp=Math.max(a.xp||0,b.xp||0);
   if(!m.name)m.name=o.name||'';
-  m.login=a.login||''; /* login is per device, never synced */
+  delete m.login; /* login is per device, never synced */
   m.owned=[...new Set([...m.owned,...(o.owned||[])])];
   m.badges=[...new Set([...m.badges,...(o.badges||[])])];
   m.acc=[...new Set([...m.acc,...(o.acc||[])])];
@@ -347,7 +348,9 @@ function merge(a,b){ /* a = this device, b = cloud */
   return m;
 }
 function setSync(st){if(locked()){$('sync').textContent='';return}$('sync').textContent=!CODE?'':st==='cloud'?'✓ Progress saved online':st==='err'?'Offline right now, saved on this device. It will sync later.':'Saving…'}
-function initCloud(){if(!CODE)return;setSync('wait');sync();setInterval(()=>{if(!R)sync()},60000);addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!R)sync()})}
+addEventListener('storage',e=>{if(e.key==='tt-login'||e.key===null)location.reload()}); /* logged in or out in another tab */
+let cloudOn=false;
+function initCloud(){if(locked()||cloudOn)return;cloudOn=true;setSync('wait');sync();setInterval(()=>{if(!R)sync()},60000);addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!R)sync()})}
 let S={mode:'home',learnT:2,hf:'all',hmore:50};
 let R=null,timerId=null,shown=new Set(),openPop=null,selDirty=false;
 const nm=()=>(D.name||'').trim();
@@ -623,7 +626,7 @@ function choicesFor(q){
 }
 
 let lastMode='';
-const locked=()=>!CODE||!D.login;
+const locked=()=>!CODE||!LOGIN;
 function render(){
   if(locked()){S.mode='setup';R=null}
   if(S.mode!==lastMode){lastMode=S.mode;scrollTo(0,0)}
@@ -822,12 +825,12 @@ async function logIn(){
     if(!code)return msg('Wrong username or password.');
     const data=await rpc('tt_get',{p_code:code});
     if(data&&Array.isArray(data.hist)){D=merge({...D,synced:false},data);D.synced=true;D.delta=0}
-    D.login=n;CODE=code;ls.set('tt-code',CODE);cleanUrl();S.mode='home';persist();initCloud();setHud();render();
+    LOGIN=n;CODE=code;ls.set('tt-code',CODE);ls.set('tt-login',LOGIN);cleanUrl();S.mode='home';persist();initCloud();setHud();render();
   }catch(e){msg(/404/.test(e.message)?'Login is not set up in the database yet.':'Could not reach the internet. Try again.')}
 }
 async function logOut(){
   const m=$('outMsg');m.textContent='Saving first…';clearTimeout(saveT);
-  try{const c=await rpc('tt_get',{p_code:CODE});if(c)D=merge(D,c);const copy=JSON.parse(JSON.stringify(D));copy.delta=0;delete copy.synced;delete copy.login;await rpc('tt_put',{p_code:CODE,p_data:copy})}
+  try{const c=await rpc('tt_get',{p_code:CODE});if(c)D=merge(D,c);const copy=JSON.parse(JSON.stringify(D));copy.delta=0;delete copy.synced;await rpc('tt_put',{p_code:CODE,p_data:copy})}
   catch(e){m.textContent='Offline, so progress is not saved online yet. Try again with internet.';return}
   Object.keys(localStorage).filter(k=>k.startsWith('tt-')).forEach(k=>localStorage.removeItem(k));location.reload();
 }
@@ -870,7 +873,7 @@ function renderReport(){
   <h3>Tricky ones</h3>${tl?`<div class="review" style="justify-content:flex-start">${tl}</div>`:'<p class="next">None yet.</p>'}
   <p class="next" style="font-size:14px">Accuracy, speed and minutes are tracked from ${firstFact?fmtT(firstFact.t):'her next game'}. Earlier games only counted right answers.</p>
   <h3>Login</h3>
-  <p class="next" style="margin-top:0">Logged in as <b>${esc(D.login)}</b>. Use the same username and password on any device.</p><button class="btn alt" id="logOut" style="margin-top:10px">Log out on this device</button> <span class="next" id="outMsg" role="status"></span>
+  <p class="next" style="margin-top:0">Logged in as <b>${esc(LOGIN)}</b>. Use the same username and password on any device.</p><button class="btn alt" id="logOut" style="margin-top:10px">Log out on this device</button> <span class="next" id="outMsg" role="status"></span>
   <h3>Move or back up progress</h3>
   <p class="next" style="margin-top:0">Paste a progress code from the Claude version here to bring that progress in. Nothing is lost: progress is combined.</p>
   <button class="btn alt" id="copyCode">Copy progress code</button> <span class="next" id="copyMsg"></span>
