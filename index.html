@@ -131,7 +131,9 @@ main{padding:18px 16px 40px}
 .mg .g2{background:#1f9d55}.mg .g1{background:#7ad19a}.mg .am{background:#ffa64d}.mg .rd{background:#e5484d}
 .rep .review span small{color:var(--soft);font-weight:400}
 .setup .opt{background:var(--bg);border-radius:18px;padding:14px 16px;margin-top:14px;text-align:left}.setup .opt h3{margin:0 0 4px;font-size:20px}
-.setup input,.setup textarea{display:block;width:100%;margin:10px 0;font:inherit;font-size:17px;padding:10px 12px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.setup summary{font-size:18px;font-weight:600;min-height:44px;display:flex;align-items:center;cursor:pointer}.setup summary::before{content:'+';width:1.2em;color:var(--pink);font-weight:700}.setup details[open] summary::before{content:'–'}
+.setup .opt h3{margin-bottom:6px}
+.setup input,.setup textarea,.setf input{display:block;width:100%;margin:10px 0;font:inherit;font-size:17px;padding:10px 12px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
 #impCode{display:block;width:100%;margin:12px 0 8px;font:inherit;font-size:16px;padding:10px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
 .tag{display:inline-block;background:var(--sun);color:#3a1f4f;border-radius:8px;padding:0 6px;font-size:12px;font-weight:700;margin-left:6px}
 .hpony svg{width:180px;height:150px}
@@ -333,6 +335,7 @@ function merge(a,b){ /* a = this device, b = cloud */
   m.stars=a.synced?Math.max(0,(b.stars||0)+(a.delta||0)):Math.max(a.stars||0,b.stars||0);m.delta=a.delta||0;m.synced=a.synced;
   m.xp=Math.max(a.xp||0,b.xp||0);
   if(!m.name)m.name=o.name||'';
+  if(!m.login&&o.login)m.login=o.login;
   m.owned=[...new Set([...m.owned,...(o.owned||[])])];
   m.badges=[...new Set([...m.badges,...(o.badges||[])])];
   m.acc=[...new Set([...m.acc,...(o.acc||[])])];
@@ -346,6 +349,13 @@ function merge(a,b){ /* a = this device, b = cloud */
 function setSync(st){$('sync').textContent=!CODE?'':st==='cloud'?'✓ Progress saved online':st==='err'?'Offline right now, saved on this device. It will sync later.':'Saving…'}
 function initCloud(){if(!CODE)return;setSync('wait');sync();setInterval(()=>{if(!R)sync()},60000);addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!R)sync()})}
 function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',b=new Uint8Array(16);crypto.getRandomValues(b);let c='TT';b.forEach((x,i)=>{if(i%4===0)c+='-';c+=A[x%A.length]});return c}
+/* login: name + password -> private key (slow hash), whose row only points to the family code */
+async function loginKey(n,pw){
+  const enc=new TextEncoder(),k=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
+  const b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:300000,salt:enc.encode('magic-tables|'+n.trim().toLowerCase())},k,256);
+  return 'LG-'+[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+const pwBad=(n,pw)=>!n.trim()?'Type a login name.':pw.length<6?'Use at least 6 characters for the password.':'';
 const famLink=()=>location.origin+location.pathname+'#code='+CODE;
 let S={mode:'home',learnT:2,hf:'all',hmore:50};
 let R=null,timerId=null,shown=new Set(),openPop=null,selDirty=false;
@@ -804,28 +814,41 @@ function renderPrizes(){
 }
 
 /* ---------- first-time setup ---------- */
+const hashCode=()=>((location.hash.match(/code=([A-Z0-9-]+)/i)||[])[1]||'').toUpperCase();
+let autoTried=false;
 function renderSetup(){
-  const pre=(location.hash.match(/code=([A-Z0-9-]+)/i)||[])[1]||'';
   document.querySelector('.tabs').style.visibility='hidden';
-  stage.innerHTML=`<div class="done setup"><div class="hpony">${FRIENDS[8].e}</div><h2>Welcome to Magic tables!</h2>
-  <div class="opt"><h3>Move from the Claude app</h3><p class="next">In the Claude version, open Parent report, tap <b>Copy progress code</b>, then paste it here.</p>
-    <textarea id="sImp" rows="3" placeholder="Paste progress code" aria-label="Progress code"></textarea><button class="btn" id="sDoImp">Bring my progress</button></div>
-  <div class="opt"><h3>Already playing on another device?</h3><p class="next">Enter the family code from Parent report.</p>
-    <input id="sCode" value="${esc(pre)}" placeholder="TT-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" aria-label="Family code"><button class="btn" id="sJoin">Use this code</button></div>
-  <div class="opt"><h3>New player</h3><input id="sName" maxlength="20" placeholder="Player name" autocomplete="off" aria-label="Player name"><button class="btn alt" id="sNew">Start fresh</button></div>
-  <p class="next" id="sMsg" role="status"></p></div>`;
-  if(pre)$('sJoin').focus();
+  const pre=hashCode();
+  stage.innerHTML=`<div class="done setup"><div class="hpony">${FRIENDS[8].e}</div><h2>Welcome to Magic tables!</h2><p class="next" id="sMsg" role="status"></p>
+  <form class="opt" id="fLogin"><h3>Log in</h3><input id="lName" name="username" placeholder="Login name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Login name"><input id="lPass" name="password" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password"><button class="btn" id="sLogin" type="submit">Log in</button><p class="next" style="font-size:15px">You only do this once on each device.</p></form>
+  <details class="opt"><summary>New player</summary><form id="fNew"><input id="sName" maxlength="20" placeholder="Player name" autocomplete="off" aria-label="Player name"><button class="btn alt" id="sNew" type="submit">Start fresh</button></form></details>
+  <details class="opt"><summary>I have a family code</summary><form id="fJoin"><input id="sCode" value="${esc(pre)}" placeholder="TT-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" aria-label="Family code"><button class="btn alt" id="sJoin" type="submit">Use this code</button></form></details>
+  <details class="opt"><summary>Move from the Claude app</summary><form id="fImp"><p class="next">In the Claude version, open Parent report, tap <b>Copy progress code</b>, then paste it here.</p><textarea id="sImp" rows="3" placeholder="Paste progress code" aria-label="Progress code"></textarea><button class="btn alt" id="sDoImp" type="submit">Bring my progress</button></form></details></div>`;
+  if(pre&&!autoTried){autoTried=true;$('sMsg').textContent='Loading progress…';join(pre)}
 }
-function finishSetup(code){CODE=code;ls.set('tt-code',CODE);history.replaceState(null,'',location.pathname);document.querySelector('.tabs').style.visibility='';S.mode='home';persist();initCloud();setHud();render()}
+function finishSetup(code){CODE=code;ls.set('tt-code',CODE);document.querySelector('.tabs').style.visibility='';S.mode='home';persist();initCloud();setHud();render()}
+async function join(c){
+  const msg=t=>{const m=$('sMsg');if(m)m.textContent=t};
+  try{const data=await rpc('tt_get',{p_code:c});if(!data||!Array.isArray(data.hist))return msg('No progress found for that code. Check it and try again.');
+    D=merge({...D,synced:false},data);D.synced=true;D.delta=0;finishSetup(c)}catch(e){msg('Could not reach the internet. Try again.')}
+}
 async function setupClick(id){
-  const msg=t=>{$('sMsg').textContent=t};
-  if(id==='sNew'){const n=$('sName').value.trim();if(!n)return msg('Type the player name first.');D.name=n.slice(0,20);finishSetup(newCode());return}
-  if(id==='sJoin'){const c=$('sCode').value.trim().toUpperCase();if(c.length<16)return msg('That code looks too short.');msg('Checking…');
-    try{const data=await rpc('tt_get',{p_code:c});if(!data)return msg('No progress found for that code. Check it and try again.');D=merge({...D,synced:false},data);D.synced=true;D.delta=0;finishSetup(c)}catch(e){msg('Could not reach the internet. Try again.')}return}
-  if(id==='sDoImp'){const t=$('sImp').value.trim();
+  const msg=t=>{$('sMsg').textContent=t;$('sMsg').scrollIntoView({block:'center'})};
+  if(id==='fLogin'){const n=$('lName').value,pw=$('lPass').value;if(!n.trim()||!pw)return msg('Type the login name and password.');msg('Logging in…');
+    try{const row=await rpc('tt_get',{p_code:await loginKey(n,pw)});if(!row||!row.link)return msg('That name and password did not match. Check them and try again.');await join(row.link)}catch(e){msg('Could not reach the internet. Try again.')}return}
+  if(id==='fNew'){const n=$('sName').value.trim();if(!n)return msg('Type the player name first.');D.name=n.slice(0,20);finishSetup(newCode());return}
+  if(id==='fJoin'){const c=$('sCode').value.trim().toUpperCase();if(c.length<16)return msg('That code looks too short.');msg('Checking…');return join(c)}
+  if(id==='fImp'){const t=$('sImp').value.trim();
     try{if(!t.startsWith('TT1:'))throw 0;const imp=JSON.parse(decodeURIComponent(escape(atob(t.slice(4)))));if(!imp||!Array.isArray(imp.hist))throw 0;
       D=merge({...D,synced:false},imp);D.delta=0;D.synced=false;finishSetup(newCode());}
     catch(e){msg('That code did not work. Copy it again and paste the whole thing.')}}
+}
+async function saveLogin(){
+  const n=$('nName').value,pw=$('nPass').value,m=$('nMsg'),bad=pwBad(n,pw);if(bad){m.textContent=bad;return}
+  m.textContent='Saving…';
+  try{const k=await loginKey(n,pw);await rpc('tt_put',{p_code:k,p_data:{link:CODE}});const chk=await rpc('tt_get',{p_code:k});if(!chk||chk.link!==CODE)throw 0;
+    D.login=n.trim();persist();$('nPass').value='';m.textContent=`Done! Log in as "${D.login}" on any device.`}
+  catch(e){m.textContent='Could not save the login. Check the internet and try again.'}
 }
 
 /* ---------- dress-up ---------- */
@@ -866,6 +889,9 @@ function renderReport(){
   <div class="legend" style="margin-top:8px"><span style="--c:#1f9d55">Fast and sure</span><span style="--c:#7ad19a">Knows it</span><span style="--c:#ffa64d">Getting there</span><span style="--c:#e5484d">Tricky</span><span style="--c:var(--line)">Not tried</span></div>
   <h3>Tricky ones</h3>${tl?`<div class="review" style="justify-content:flex-start">${tl}</div>`:'<p class="next">None yet.</p>'}
   <p class="next" style="font-size:14px">Accuracy, speed and minutes are tracked from ${firstFact?fmtT(firstFact.t):'her next game'}. Earlier games only counted right answers.</p>
+  <h3>Login for other devices</h3>
+  <p class="next" style="margin-top:0">${D.login?`Current login name: <b>${esc(D.login)}</b>. Fill this in again to add a new one.`:'Choose a login name and password once, then use them on any phone, iPad or laptop.'}</p>
+  <form id="fSet" class="setf"><input id="nName" name="username" value="${esc(D.login||'')}" placeholder="Login name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Login name"><input id="nPass" name="password" type="password" placeholder="Password (6 or more characters)" autocomplete="new-password" aria-label="Password"><button class="btn" type="submit">Save login</button> <span class="next" id="nMsg" role="status"></span></form>
   <h3>Move or back up progress</h3>
   <p class="next" style="margin-top:0">Paste a progress code from the Claude version here to bring that progress in. Nothing is lost: progress is combined.</p>
   <p class="next" style="margin:0 0 8px">Family code: <b>${esc(CODE||'')}</b>. Open the link below on another phone, iPad or laptop to use the same progress.</p><button class="btn" id="copyLink">Copy link for another device</button> <button class="btn alt" id="copyCode">Copy progress code</button> <span class="next" id="copyMsg"></span>
@@ -907,7 +933,7 @@ $('pick').addEventListener('click',e=>{
 document.addEventListener('click',e=>{if(openPop&&!e.target.closest('.ctrl'))closePop()});
 stage.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(['sNew','sJoin','sDoImp'].includes(b.id)){setupClick(b.id);return}
+  if(b.type==='submit'&&b.form)return;
   if(b.id==='mic'){if(voiceOn)stopVoice();else{voiceOn=true;hush();updMic('');listen()}return}
   if(b.classList.contains('row')){const k=S.learnT+'x'+b.dataset.b;if(shown.has(k))shown.delete(k);else{shown.add(k);if(D.set.read)say(`${S.learnT} times ${b.dataset.b} is ${S.learnT*b.dataset.b}`,'say')}renderLearn();return}
   if(b.id==='showAll'){for(let i=1;i<=12;i++)shown.add(S.learnT+'x'+i);renderLearn();return}
@@ -939,6 +965,7 @@ stage.addEventListener('click',e=>{
     en.innerHTML=R.entry||'&nbsp;';
   }
 });
+stage.addEventListener('submit',e=>{e.preventDefault();e.target.id==='fSet'?saveLogin():setupClick(e.target.id)});
 $('celeOk').addEventListener('click',()=>{CQ.shift();if(CQ.length)showCele();else{$('cele').classList.remove('show');if(S.mode==='prizes')renderPrizes();if(S.mode==='home')renderHome()}});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&openPop)return closePop();
