@@ -322,7 +322,7 @@ async function sync(){
     const sig=()=>D.stars+'|'+D.hist.length+'|'+D.badges.length+'|'+D.owned.length+'|'+D.xp;
     const before=sig();
     if(c){D=merge(D,c)}
-    const sent=D.delta||0,copy=JSON.parse(JSON.stringify(D));copy.delta=0;delete copy.synced;
+    const sent=D.delta||0,copy=JSON.parse(JSON.stringify(D));copy.delta=0;delete copy.synced;delete copy.login;
     await rpc('tt_put',{p_code:CODE,p_data:copy});
     D.delta=(D.delta||0)-sent;D.synced=true;cloudReady=true;ls.set('tt-data',D);setSync('cloud');
     if(before!==sig()&&!R&&!$('cele').classList.contains('show'))refresh();
@@ -335,7 +335,7 @@ function merge(a,b){ /* a = this device, b = cloud */
   m.stars=a.synced?Math.max(0,(b.stars||0)+(a.delta||0)):Math.max(a.stars||0,b.stars||0);m.delta=a.delta||0;m.synced=a.synced;
   m.xp=Math.max(a.xp||0,b.xp||0);
   if(!m.name)m.name=o.name||'';
-  if(!m.login&&o.login)m.login=o.login;
+  m.login=a.login||''; /* login is per device, never synced */
   m.owned=[...new Set([...m.owned,...(o.owned||[])])];
   m.badges=[...new Set([...m.badges,...(o.badges||[])])];
   m.acc=[...new Set([...m.acc,...(o.acc||[])])];
@@ -356,7 +356,6 @@ async function loginKey(n,pw){
   return 'LG-'+[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 const pwBad=(n,pw)=>!n.trim()?'Type a login name.':pw.length<6?'Use at least 6 characters for the password.':'';
-const famLink=()=>location.origin+location.pathname+'#code='+CODE;
 let S={mode:'home',learnT:2,hf:'all',hmore:50};
 let R=null,timerId=null,shown=new Set(),openPop=null,selDirty=false;
 const nm=()=>(D.name||'').trim();
@@ -632,14 +631,17 @@ function choicesFor(q){
 }
 
 let lastMode='';
+const locked=()=>!CODE||!D.login;
 function render(){
+  if(locked()){S.mode='setup';R=null}
   if(S.mode!==lastMode){lastMode=S.mode;scrollTo(0,0)}
   clearInterval(timerId);timerId=null;
   if(['learn','prizes','home','history','report'].includes(S.mode)&&voiceOn)stopVoice();
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===S.mode));
   pickRow();
   if(CQ.length&&!R&&!$('cele').classList.contains('show'))showCele();
-  if(!CODE&&S.mode!=='setup')S.mode='setup';
+  if(locked())S.mode='setup';else if(S.mode==='setup')S.mode='home';
+  document.querySelector('.tabs').style.visibility=locked()?'hidden':'';document.querySelector('.hud').style.visibility=locked()?'hidden':'';
   if(S.mode==='setup')return renderSetup();
   if(S.mode==='home')return renderHome();
   if(S.mode==='history')return renderHistory();
@@ -649,7 +651,7 @@ function render(){
   if(S.mode==='timed')return renderTimedStart();
   startRound();
 }
-function refresh(){setHud();render()}
+function refresh(){setHud();if(locked()&&S.mode==='setup')return;render()}
 
 function lvCard(){
   const L=levelOf(D.xp),cur=need(L),nx=need(L+1),pct=L>=30?100:Math.round((D.xp-cur)/(nx-cur)*100),nr=RANKS.find(r=>r[0]>L);
@@ -819,35 +821,38 @@ let autoTried=false;
 function renderSetup(){
   document.querySelector('.tabs').style.visibility='hidden';
   const pre=hashCode();
-  stage.innerHTML=`<div class="done setup"><div class="hpony">${FRIENDS[8].e}</div><h2>Welcome to Magic tables!</h2><p class="next" id="sMsg" role="status"></p>
-  <form class="opt" id="fLogin"><h3>Log in</h3><input id="lName" name="username" placeholder="Login name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Login name"><input id="lPass" name="password" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password"><button class="btn" id="sLogin" type="submit">Log in</button><p class="next" style="font-size:15px">You only do this once on each device.</p></form>
-  <details class="opt"><summary>New player</summary><form id="fNew"><input id="sName" maxlength="20" placeholder="Player name" autocomplete="off" aria-label="Player name"><button class="btn alt" id="sNew" type="submit">Start fresh</button></form></details>
-  <details class="opt"><summary>I have a family code</summary><form id="fJoin"><input id="sCode" value="${esc(pre)}" placeholder="TT-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" aria-label="Family code"><button class="btn alt" id="sJoin" type="submit">Use this code</button></form></details>
-  <details class="opt"><summary>Move from the Claude app</summary><form id="fImp"><p class="next">In the Claude version, open Parent report, tap <b>Copy progress code</b>, then paste it here.</p><textarea id="sImp" rows="3" placeholder="Paste progress code" aria-label="Progress code"></textarea><button class="btn alt" id="sDoImp" type="submit">Bring my progress</button></form></details></div>`;
+  const make=!!CODE;
+  stage.innerHTML=`<div class="done setup"><div class="hpony">${FRIENDS[8].e}</div><h2>Magic tables</h2><p class="next" id="sMsg" role="status">${make?'Progress found. Create a login to continue.':''}</p>
+  <form class="opt" id="${make?'fMake':'fLogin'}"><h3>${make?'Create your login':'Log in'}</h3><input id="lName" name="username" placeholder="Login name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Login name"><input id="lPass" name="password" type="password" placeholder="${make?'Password (6 or more characters)':'Password'}" autocomplete="${make?'new-password':'current-password'}" aria-label="Password"><button class="btn" id="sLogin" type="submit">${make?'Save and play':'Log in'}</button></form>
+  ${make?'':`<details class="opt"><summary>Forgot password?</summary><form id="fJoin"><p class="next">Enter the recovery code from Parent report, then create a new login.</p><input id="sCode" value="${esc(pre)}" placeholder="TT-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" aria-label="Recovery code"><button class="btn alt" id="sJoin" type="submit">Continue</button></form></details>`}</div>`;
   if(pre&&!autoTried){autoTried=true;$('sMsg').textContent='Loading progress…';join(pre)}
 }
-function finishSetup(code){CODE=code;ls.set('tt-code',CODE);document.querySelector('.tabs').style.visibility='';S.mode='home';persist();initCloud();setHud();render()}
-async function join(c){
+const cleanUrl=()=>{if(location.hash)history.replaceState(null,'',location.pathname)};
+function finishSetup(code){CODE=code;ls.set('tt-code',CODE);cleanUrl();document.querySelector('.tabs').style.visibility='';S.mode='home';persist();initCloud();setHud();render()}
+async function join(c,login){
   const msg=t=>{const m=$('sMsg');if(m)m.textContent=t};
   try{const data=await rpc('tt_get',{p_code:c});if(!data||!Array.isArray(data.hist))return msg('No progress found for that code. Check it and try again.');
-    D=merge({...D,synced:false},data);D.synced=true;D.delta=0;finishSetup(c)}catch(e){msg('Could not reach the internet. Try again.')}
+    D=merge({...D,synced:false},data);D.synced=true;D.delta=0;D.login=login||'';finishSetup(c)}catch(e){msg('Could not reach the internet. Try again.')}
 }
 async function setupClick(id){
   const msg=t=>{$('sMsg').textContent=t;$('sMsg').scrollIntoView({block:'center'})};
   if(id==='fLogin'){const n=$('lName').value,pw=$('lPass').value;if(!n.trim()||!pw)return msg('Type the login name and password.');msg('Logging in…');
-    try{const row=await rpc('tt_get',{p_code:await loginKey(n,pw)});if(!row||!row.link)return msg('That name and password did not match. Check them and try again.');await join(row.link)}catch(e){msg('Could not reach the internet. Try again.')}return}
-  if(id==='fNew'){const n=$('sName').value.trim();if(!n)return msg('Type the player name first.');D.name=n.slice(0,20);finishSetup(newCode());return}
+    try{const row=await rpc('tt_get',{p_code:await loginKey(n,pw)});if(!row||!row.link)return msg('That name and password did not match. Check them and try again.');await join(row.link,n.trim())}catch(e){msg('Could not reach the internet. Try again.')}return}
+  if(id==='fMake'){const n=$('lName').value,pw=$('lPass').value,bad=pwBad(n,pw);if(bad)return msg(bad);msg('Saving…');
+    try{await storeLogin(n,pw);S.mode='home';setHud();render();checkBadges()}catch(e){msg('Could not save the login. Check the internet and try again.')}return}
   if(id==='fJoin'){const c=$('sCode').value.trim().toUpperCase();if(c.length<16)return msg('That code looks too short.');msg('Checking…');return join(c)}
-  if(id==='fImp'){const t=$('sImp').value.trim();
-    try{if(!t.startsWith('TT1:'))throw 0;const imp=JSON.parse(decodeURIComponent(escape(atob(t.slice(4)))));if(!imp||!Array.isArray(imp.hist))throw 0;
-      D=merge({...D,synced:false},imp);D.delta=0;D.synced=false;finishSetup(newCode());}
-    catch(e){msg('That code did not work. Copy it again and paste the whole thing.')}}
+}
+async function storeLogin(n,pw){const k=await loginKey(n,pw);await rpc('tt_put',{p_code:k,p_data:{link:CODE}});const chk=await rpc('tt_get',{p_code:k});if(!chk||chk.link!==CODE)throw 0;D.login=n.trim();persist()}
+async function logOut(){
+  const m=$('outMsg');m.textContent='Saving first…';clearTimeout(saveT);
+  try{const c=await rpc('tt_get',{p_code:CODE});if(c)D=merge(D,c);const copy=JSON.parse(JSON.stringify(D));copy.delta=0;delete copy.synced;delete copy.login;await rpc('tt_put',{p_code:CODE,p_data:copy})}
+  catch(e){m.textContent='Offline, so progress is not saved online yet. Try again with internet.';return}
+  Object.keys(localStorage).filter(k=>k.startsWith('tt-')).forEach(k=>localStorage.removeItem(k));location.reload();
 }
 async function saveLogin(){
   const n=$('nName').value,pw=$('nPass').value,m=$('nMsg'),bad=pwBad(n,pw);if(bad){m.textContent=bad;return}
   m.textContent='Saving…';
-  try{const k=await loginKey(n,pw);await rpc('tt_put',{p_code:k,p_data:{link:CODE}});const chk=await rpc('tt_get',{p_code:k});if(!chk||chk.link!==CODE)throw 0;
-    D.login=n.trim();persist();$('nPass').value='';m.textContent=`Done! Log in as "${D.login}" on any device.`}
+  try{await storeLogin(n,pw);$('nPass').value='';m.textContent=`Done! Log in as "${D.login}" on any device.`}
   catch(e){m.textContent='Could not save the login. Check the internet and try again.'}
 }
 
@@ -889,18 +894,18 @@ function renderReport(){
   <div class="legend" style="margin-top:8px"><span style="--c:#1f9d55">Fast and sure</span><span style="--c:#7ad19a">Knows it</span><span style="--c:#ffa64d">Getting there</span><span style="--c:#e5484d">Tricky</span><span style="--c:var(--line)">Not tried</span></div>
   <h3>Tricky ones</h3>${tl?`<div class="review" style="justify-content:flex-start">${tl}</div>`:'<p class="next">None yet.</p>'}
   <p class="next" style="font-size:14px">Accuracy, speed and minutes are tracked from ${firstFact?fmtT(firstFact.t):'her next game'}. Earlier games only counted right answers.</p>
-  <h3>Login for other devices</h3>
-  <p class="next" style="margin-top:0">${D.login?`Current login name: <b>${esc(D.login)}</b>. Fill this in again to add a new one.`:'Choose a login name and password once, then use them on any phone, iPad or laptop.'}</p>
-  <form id="fSet" class="setf"><input id="nName" name="username" value="${esc(D.login||'')}" placeholder="Login name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Login name"><input id="nPass" name="password" type="password" placeholder="Password (6 or more characters)" autocomplete="new-password" aria-label="Password"><button class="btn" type="submit">Save login</button> <span class="next" id="nMsg" role="status"></span></form>
+  <h3>Login</h3>
+  <p class="next" style="margin-top:0">Logged in as <b>${esc(D.login)}</b>. Use the same login on any phone, iPad or laptop. To add another login, fill this in.</p>
+  <form id="fSet" class="setf"><input id="nName" name="username" value="${esc(D.login||'')}" placeholder="Login name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Login name"><input id="nPass" name="password" type="password" placeholder="Password (6 or more characters)" autocomplete="new-password" aria-label="Password"><button class="btn" type="submit">Save login</button> <span class="next" id="nMsg" role="status"></span></form><button class="btn alt" id="logOut" style="margin-top:10px">Log out on this device</button> <span class="next" id="outMsg" role="status"></span>
   <h3>Move or back up progress</h3>
   <p class="next" style="margin-top:0">Paste a progress code from the Claude version here to bring that progress in. Nothing is lost: progress is combined.</p>
-  <p class="next" style="margin:0 0 8px">Family code: <b>${esc(CODE||'')}</b>. Open the link below on another phone, iPad or laptop to use the same progress.</p><button class="btn" id="copyLink">Copy link for another device</button> <button class="btn alt" id="copyCode">Copy progress code</button> <span class="next" id="copyMsg"></span>
+  <button class="btn alt" id="copyCode">Copy progress code</button> <span class="next" id="copyMsg"></span>
   <textarea id="impCode" rows="3" placeholder="Paste a progress code here to import" aria-label="Progress code"></textarea>
   <button class="btn alt" id="doImport">Import</button> <span class="next" id="impMsg"></span>
+  <details style="margin-top:14px"><summary class="next" style="min-height:44px;cursor:pointer">Recovery code (only if the password is forgotten)</summary><b>${esc(CODE||'')}</b></details>
   </div>`;
 }
 function exportCode(){return 'TT1:'+btoa(unescape(encodeURIComponent(JSON.stringify({...D,delta:0,synced:undefined}))))}
-async function copyLink(){const m=$('copyMsg');try{await navigator.clipboard.writeText(famLink());m.textContent='Link copied! Open it on the other device.'}catch(e){const t=$('impCode');t.value=famLink();t.select();m.textContent='Copy the link from the box.'}}
 async function copyCode(){const c=exportCode(),m=$('copyMsg');try{await navigator.clipboard.writeText(c);m.textContent='Copied! Now paste it in the new app.'}catch(e){const t=$('impCode');t.value=c;t.select();m.textContent='Select the code in the box and copy it.'}}
 function doImport(){
   const t=$('impCode').value.trim(),m=$('impMsg');
@@ -943,9 +948,9 @@ stage.addEventListener('click',e=>{
   if(b.id==='letsgo'){actx();if(D.set.cheer||D.set.read)say(`Let's go${nm()?', '+nm():''}!`,'big');S.mode='quiz';render();return}
   if(b.id==='golearn'){actx();S.mode='learn';render();return}
   if(b.id==='goTricky'){actx();S.tricky=true;S.mode='quiz';render();return}
+  if(b.id==='logOut'){logOut();return}
   if(b.id==='goReport'){S.mode='report';render();return}
   if(b.id==='copyCode'){copyCode();return}
-  if(b.id==='copyLink'){copyLink();return}
   if(b.id==='doImport'){doImport();return}
   if(b.dataset.acc){buyAcc(b.dataset.acc);return}
   if(b.id==='goHist'){S.mode='history';S.hmore=50;render();return}
@@ -980,9 +985,9 @@ document.addEventListener('keydown',e=>{
 if(TTS)try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>{VOICE=null}}catch(e){}
 
 window.claude?.hot?.snapshot?.(()=>({mode:S.mode,learnT:S.learnT}));
-const start=d=>{if(d&&d.mode){S.mode=d.mode;S.learnT=d.learnT||2}if(!CODE)S.mode='setup';setHud();render();initCloud();
+const start=d=>{if(d&&d.mode){S.mode=d.mode;S.learnT=d.learnT||2}if(CODE)cleanUrl();setHud();render();initCloud();
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
-  setTimeout(()=>{if(!R)checkBadges()},1500)};
+  setTimeout(()=>{if(!R&&!locked())checkBadges()},1500)};
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
 </script>
