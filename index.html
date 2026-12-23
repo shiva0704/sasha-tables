@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Magic tables</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Magic tables">
 <meta name="theme-color" content="#8e4fd6">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -209,6 +210,64 @@ main{padding:18px 16px 40px}
 @keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 @media (prefers-reduced-motion:reduce){.conf{display:none}}
 @keyframes pop{50%{transform:scale(1.08)}}
+/* safe areas: notch / Dynamic Island / home bar */
+header{padding-top:calc(18px + env(safe-area-inset-top));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+main{padding-bottom:calc(40px + env(safe-area-inset-bottom));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+html{-webkit-text-size-adjust:100%}
+button,.q,.meta,header{-webkit-user-select:none;user-select:none}
+/* phones */
+@media (max-width:600px){
+header{padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:20px}
+header::after{height:8px}
+.spark{display:none}
+h1{font-size:25px;white-space:nowrap}
+.sub{font-size:14px;margin-top:2px;white-space:nowrap}
+.hud{flex-wrap:nowrap;gap:6px;flex:none}
+.pill{padding:6px 10px;font-size:17px;gap:4px}
+.pill svg{width:20px;height:20px}
+.tabs{margin-top:10px}
+.tabs button{min-height:44px;padding:6px 2px;border-radius:13px;font-size:16px}
+.tabs small{display:none}
+main{padding-top:10px;padding-left:12px;padding-right:12px}
+.ctrl{flex-wrap:nowrap;gap:6px;margin-bottom:10px}
+.ctrl>.seg button{padding:0 9px;font-size:15px}
+.right{gap:6px;min-width:0}
+.dd{padding:0 9px;font-size:15px;white-space:nowrap}
+#tBtn b{max-width:66px;overflow:hidden;text-overflow:ellipsis}
+#sBtn{flex:none}
+.card{padding:14px 14px 16px;border-radius:20px}
+.meta{margin-bottom:6px;align-items:center}
+.timer{line-height:1.1}
+.prog{height:10px;margin-bottom:6px}
+.q{font-size:60px;margin:4px 0}
+.q.long{font-size:44px}
+.choices{margin-top:10px}
+.choices button{min-height:88px}
+.entry{font-size:40px;min-height:50px;line-height:46px;margin-top:-4px}
+.title{padding:7px 0;margin:-7px 0}
+.pad{gap:7px;margin-top:9px;max-width:none}
+.pad button{min-height:54px}
+.pad+.fb{margin-top:4px;min-height:28px;line-height:28px}.pad~.microw{margin-top:3px}
+.fb{margin-top:8px}
+.microw{margin-top:6px;gap:2px}
+.mic{min-height:48px}
+.home{display:flex;flex-direction:column}
+.home>*{order:3}
+.home>.hpony{order:0}.home>h2{order:1;font-size:29px}.home>h2+p{order:1}
+.home>div:has(>#letsgo){order:2;margin-top:12px!important}
+.hpony svg{width:138px;height:115px}
+.mg{border-spacing:2px}.mg th{min-width:18px;font-size:11px}.mg td{width:23px;height:23px}
+}
+/* phone held sideways */
+@media (max-height:480px) and (orientation:landscape){
+header{padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:14px}
+header::after{height:6px}.spark,.sub,.tabs small{display:none}
+.tabs{margin-top:6px}.tabs button{min-height:44px;padding:4px}
+.q{font-size:44px;margin:0}
+.choices{grid-template-columns:repeat(4,minmax(0,1fr))}.choices button{min-height:72px;font-size:32px}
+.pad{grid-template-columns:repeat(6,minmax(0,1fr));max-width:none;gap:6px;margin-top:8px}.pad button{min-height:48px}
+.entry{font-size:32px;min-height:44px;line-height:40px}
+}
 </style>
 
 <script>
@@ -562,7 +621,9 @@ function choicesFor(q){
   return [...set].sort(()=>Math.random()-.5);
 }
 
+let lastMode='';
 function render(){
+  if(S.mode!==lastMode){lastMode=S.mode;scrollTo(0,0)}
   clearInterval(timerId);timerId=null;
   if(['learn','prizes','home','history','report'].includes(S.mode)&&voiceOn)stopVoice();
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===S.mode));
