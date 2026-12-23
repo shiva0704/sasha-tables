@@ -346,7 +346,7 @@ function merge(a,b){ /* a = this device, b = cloud */
   m.hist=[...m.hist,...(o.hist||[]).filter(h=>!seen.has(h.t))].sort((x,y)=>y.t-x.t).slice(0,HIST_MAX);
   return m;
 }
-function setSync(st){$('sync').textContent=!CODE?'':st==='cloud'?'✓ Progress saved online':st==='err'?'Offline right now, saved on this device. It will sync later.':'Saving…'}
+function setSync(st){if(locked()){$('sync').textContent='';return}$('sync').textContent=!CODE?'':st==='cloud'?'✓ Progress saved online':st==='err'?'Offline right now, saved on this device. It will sync later.':'Saving…'}
 function initCloud(){if(!CODE)return;setSync('wait');sync();setInterval(()=>{if(!R)sync()},60000);addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!R)sync()})}
 let S={mode:'home',learnT:2,hf:'all',hmore:50};
 let R=null,timerId=null,shown=new Set(),openPop=null,selDirty=false;
@@ -441,7 +441,7 @@ const BADGES=[
 const TIERS={1:'Starter badges',2:'Star badges',3:'Legend badges'};
 const pet=()=>FRIENDS.find(f=>f.id===D.pet)||FRIENDS[0];
 function dayStreak(){const y=new Date();y.setDate(y.getDate()-1);return (D.day.last===ymd(new Date())||D.day.last===ymd(y))?D.day.n:0}
-function setHud(){const L=levelOf(D.xp),sb=document.querySelector('.sub');if(sb)sb.textContent=`${nm()?'Hi '+nm()+'! ':''}Level ${L} · ${rankOf(L)}`;$('starCount').textContent=D.stars;$('dayCount').textContent=dayStreak();$('buddy').innerHTML=petSVG()}
+function setHud(){const L=levelOf(D.xp),sb=document.querySelector('.sub');if(sb)sb.textContent=`${nm()?'Hi '+nm()+'! ':''}Level ${L} · ${rankOf(L)}`;$('starCount').textContent=D.stars;$('dayCount').textContent=dayStreak();$('buddy').innerHTML=petSVG();if(locked()){if(sb)sb.textContent='Practise your tables and collect ponies';$('buddy').innerHTML=FRIENDS[8].e}}
 function addStars(n){D.stars+=n;D.delta=(D.delta||0)+n;persist();setHud()}
 
 /* ---------- sounds ---------- */
