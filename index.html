@@ -348,14 +348,6 @@ function merge(a,b){ /* a = this device, b = cloud */
 }
 function setSync(st){$('sync').textContent=!CODE?'':st==='cloud'?'✓ Progress saved online':st==='err'?'Offline right now, saved on this device. It will sync later.':'Saving…'}
 function initCloud(){if(!CODE)return;setSync('wait');sync();setInterval(()=>{if(!R)sync()},60000);addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!R)sync()})}
-function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',b=new Uint8Array(16);crypto.getRandomValues(b);let c='TT';b.forEach((x,i)=>{if(i%4===0)c+='-';c+=A[x%A.length]});return c}
-/* login: name + password -> private key (slow hash), whose row only points to the family code */
-async function loginKey(n,pw){
-  const enc=new TextEncoder(),k=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
-  const b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:300000,salt:enc.encode('magic-tables|'+n.trim().toLowerCase())},k,256);
-  return 'LG-'+[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
-}
-const pwBad=(n,pw)=>!n.trim()?'Type a login name.':pw.length<6?'Use at least 6 characters for the password.':'';
 let S={mode:'home',learnT:2,hf:'all',hmore:50};
 let R=null,timerId=null,shown=new Set(),openPop=null,selDirty=false;
 const nm=()=>(D.name||'').trim();
@@ -816,46 +808,29 @@ function renderPrizes(){
 }
 
 /* ---------- first-time setup ---------- */
-const hashCode=()=>((location.hash.match(/code=([A-Z0-9-]+)/i)||[])[1]||'').toUpperCase();
-let autoTried=false;
 function renderSetup(){
-  document.querySelector('.tabs').style.visibility='hidden';
-  const pre=hashCode();
-  const make=!!CODE;
-  stage.innerHTML=`<div class="done setup"><div class="hpony">${FRIENDS[8].e}</div><h2>Magic tables</h2><p class="next" id="sMsg" role="status">${make?'Progress found. Create a login to continue.':''}</p>
-  <form class="opt" id="${make?'fMake':'fLogin'}"><h3>${make?'Create your login':'Log in'}</h3><input id="lName" name="username" placeholder="Login name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Login name"><input id="lPass" name="password" type="password" placeholder="${make?'Password (6 or more characters)':'Password'}" autocomplete="${make?'new-password':'current-password'}" aria-label="Password"><button class="btn" id="sLogin" type="submit">${make?'Save and play':'Log in'}</button></form>
-  ${make?'':`<details class="opt"><summary>Forgot password?</summary><form id="fJoin"><p class="next">Enter the recovery code from Parent report, then create a new login.</p><input id="sCode" value="${esc(pre)}" placeholder="TT-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" aria-label="Recovery code"><button class="btn alt" id="sJoin" type="submit">Continue</button></form></details>`}</div>`;
-  if(pre&&!autoTried){autoTried=true;$('sMsg').textContent='Loading progress…';join(pre)}
+  stage.innerHTML=`<div class="done setup"><div class="hpony">${FRIENDS[8].e}</div><h2>Magic tables</h2><p class="next" id="sMsg" role="status"></p>
+  <form class="opt" id="fLogin"><h3>Log in</h3><input id="lName" name="username" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Username"><input id="lPass" name="password" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password"><button class="btn" id="sLogin" type="submit">Log in</button></form></div>`;
 }
 const cleanUrl=()=>{if(location.hash)history.replaceState(null,'',location.pathname)};
-function finishSetup(code){CODE=code;ls.set('tt-code',CODE);cleanUrl();document.querySelector('.tabs').style.visibility='';S.mode='home';persist();initCloud();setHud();render()}
-async function join(c,login){
-  const msg=t=>{const m=$('sMsg');if(m)m.textContent=t};
-  try{const data=await rpc('tt_get',{p_code:c});if(!data||!Array.isArray(data.hist))return msg('No progress found for that code. Check it and try again.');
-    D=merge({...D,synced:false},data);D.synced=true;D.delta=0;D.login=login||'';finishSetup(c)}catch(e){msg('Could not reach the internet. Try again.')}
+async function logIn(){
+  const n=$('lName').value.trim(),pw=$('lPass').value,msg=t=>{const m=$('sMsg');if(m){m.textContent=t;m.scrollIntoView({block:'center'})}};
+  if(!n||!pw)return msg('Type the username and password.');
+  msg('Logging in…');
+  try{
+    const code=await rpc('tt_login',{p_name:n,p_pass:pw}); /* checked inside the database */
+    if(!code)return msg('Wrong username or password.');
+    const data=await rpc('tt_get',{p_code:code});
+    if(data&&Array.isArray(data.hist)){D=merge({...D,synced:false},data);D.synced=true;D.delta=0}
+    D.login=n;CODE=code;ls.set('tt-code',CODE);cleanUrl();S.mode='home';persist();initCloud();setHud();render();
+  }catch(e){msg(/404/.test(e.message)?'Login is not set up in the database yet.':'Could not reach the internet. Try again.')}
 }
-async function setupClick(id){
-  const msg=t=>{$('sMsg').textContent=t;$('sMsg').scrollIntoView({block:'center'})};
-  if(id==='fLogin'){const n=$('lName').value,pw=$('lPass').value;if(!n.trim()||!pw)return msg('Type the login name and password.');msg('Logging in…');
-    try{const row=await rpc('tt_get',{p_code:await loginKey(n,pw)});if(!row||!row.link)return msg('That name and password did not match. Check them and try again.');await join(row.link,n.trim())}catch(e){msg('Could not reach the internet. Try again.')}return}
-  if(id==='fMake'){const n=$('lName').value,pw=$('lPass').value,bad=pwBad(n,pw);if(bad)return msg(bad);msg('Saving…');
-    try{await storeLogin(n,pw);S.mode='home';setHud();render();checkBadges()}catch(e){msg('Could not save the login. Check the internet and try again.')}return}
-  if(id==='fJoin'){const c=$('sCode').value.trim().toUpperCase();if(c.length<16)return msg('That code looks too short.');msg('Checking…');return join(c)}
-}
-async function storeLogin(n,pw){const k=await loginKey(n,pw);await rpc('tt_put',{p_code:k,p_data:{link:CODE}});const chk=await rpc('tt_get',{p_code:k});if(!chk||chk.link!==CODE)throw 0;D.login=n.trim();persist()}
 async function logOut(){
   const m=$('outMsg');m.textContent='Saving first…';clearTimeout(saveT);
   try{const c=await rpc('tt_get',{p_code:CODE});if(c)D=merge(D,c);const copy=JSON.parse(JSON.stringify(D));copy.delta=0;delete copy.synced;delete copy.login;await rpc('tt_put',{p_code:CODE,p_data:copy})}
   catch(e){m.textContent='Offline, so progress is not saved online yet. Try again with internet.';return}
   Object.keys(localStorage).filter(k=>k.startsWith('tt-')).forEach(k=>localStorage.removeItem(k));location.reload();
 }
-async function saveLogin(){
-  const n=$('nName').value,pw=$('nPass').value,m=$('nMsg'),bad=pwBad(n,pw);if(bad){m.textContent=bad;return}
-  m.textContent='Saving…';
-  try{await storeLogin(n,pw);$('nPass').value='';m.textContent=`Done! Log in as "${D.login}" on any device.`}
-  catch(e){m.textContent='Could not save the login. Check the internet and try again.'}
-}
-
 /* ---------- dress-up ---------- */
 function dressHTML(){
   const p=pet(),q=p.a;
@@ -895,14 +870,12 @@ function renderReport(){
   <h3>Tricky ones</h3>${tl?`<div class="review" style="justify-content:flex-start">${tl}</div>`:'<p class="next">None yet.</p>'}
   <p class="next" style="font-size:14px">Accuracy, speed and minutes are tracked from ${firstFact?fmtT(firstFact.t):'her next game'}. Earlier games only counted right answers.</p>
   <h3>Login</h3>
-  <p class="next" style="margin-top:0">Logged in as <b>${esc(D.login)}</b>. Use the same login on any phone, iPad or laptop. To add another login, fill this in.</p>
-  <form id="fSet" class="setf"><input id="nName" name="username" value="${esc(D.login||'')}" placeholder="Login name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Login name"><input id="nPass" name="password" type="password" placeholder="Password (6 or more characters)" autocomplete="new-password" aria-label="Password"><button class="btn" type="submit">Save login</button> <span class="next" id="nMsg" role="status"></span></form><button class="btn alt" id="logOut" style="margin-top:10px">Log out on this device</button> <span class="next" id="outMsg" role="status"></span>
+  <p class="next" style="margin-top:0">Logged in as <b>${esc(D.login)}</b>. Use the same username and password on any device.</p><button class="btn alt" id="logOut" style="margin-top:10px">Log out on this device</button> <span class="next" id="outMsg" role="status"></span>
   <h3>Move or back up progress</h3>
   <p class="next" style="margin-top:0">Paste a progress code from the Claude version here to bring that progress in. Nothing is lost: progress is combined.</p>
   <button class="btn alt" id="copyCode">Copy progress code</button> <span class="next" id="copyMsg"></span>
   <textarea id="impCode" rows="3" placeholder="Paste a progress code here to import" aria-label="Progress code"></textarea>
   <button class="btn alt" id="doImport">Import</button> <span class="next" id="impMsg"></span>
-  <details style="margin-top:14px"><summary class="next" style="min-height:44px;cursor:pointer">Recovery code (only if the password is forgotten)</summary><b>${esc(CODE||'')}</b></details>
   </div>`;
 }
 function exportCode(){return 'TT1:'+btoa(unescape(encodeURIComponent(JSON.stringify({...D,delta:0,synced:undefined}))))}
@@ -970,7 +943,7 @@ stage.addEventListener('click',e=>{
     en.innerHTML=R.entry||'&nbsp;';
   }
 });
-stage.addEventListener('submit',e=>{e.preventDefault();e.target.id==='fSet'?saveLogin():setupClick(e.target.id)});
+stage.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='fLogin')logIn()});
 $('celeOk').addEventListener('click',()=>{CQ.shift();if(CQ.length)showCele();else{$('cele').classList.remove('show');if(S.mode==='prizes')renderPrizes();if(S.mode==='home')renderHome()}});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&openPop)return closePop();
